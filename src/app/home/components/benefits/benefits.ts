@@ -20,6 +20,15 @@ subtitle:any;
 benefitsTitle: any;
 benefits: any[] = [];
 
+  getBenefitIcon(subtitle: string): string {
+    const text = (subtitle || '').toLowerCase();
+    if (text.includes('lender')) return '📊';
+    if (text.includes('borrower')) return '🙋';
+    if (text.includes('regulator')) return '⚖️';
+    if (text.includes('economy')) return '📈';
+    return '📊';
+  }
+
 
   private observer!: IntersectionObserver;
   constructor(private router: Router, private api:Api,private el: ElementRef, private renderer: Renderer2, private cdr: ChangeDetectorRef) {}

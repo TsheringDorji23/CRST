@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { Api } from '../../../service/api';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 
 type NewsCategory = 'rma' | 'notification' | 'announcement';
 
@@ -16,13 +16,7 @@ interface NewsArticle {
   postUrl?: string;
   expanded?: boolean;
   benefits?: string[];
-}
-
-interface NewsItem {
-  title: string;
-  description: string;
-  sectionId: string;
-  image?: string | null;
+  sectionId?: string;
 }
 
 @Component({
@@ -41,7 +35,6 @@ export class NewsAndAnnouncement implements OnInit {
   newsItems: any[] = [];
   displayedNewsCount: number = 6;
   
-  // Add this new property
   expandedArticle: NewsArticle | null = null;
   
   constructor(
@@ -60,7 +53,245 @@ export class NewsAndAnnouncement implements OnInit {
   selectedArticle: any = null;
   readonly WORD_LIMIT = 40;
   
-  // NEW METHOD: Get grid layout class based on number of articles
+  newsArticles: NewsArticle[] = [];
+
+  ngOnInit() {
+    this.getNews();
+  }
+
+  getNews() {
+    this.loading = true;
+    this.api.getNews().subscribe({
+      next: (response: any) => {
+        if (response.data && response.data.length > 0) {
+          const header = response.data[0];
+          this.newsTitle = header.aboutPagesHeaderName;
+
+          // Process each news item from API
+          this.processNewsFromApi(response.data);
+        }
+        this.loading = false;
+        console.log('News loaded:', this.newsArticles);
+      },
+      error: (error) => {
+        console.error('Error fetching news:', error);
+        this.loading = false;
+        this.loadFallbackData();
+      }
+    });
+  }
+
+  private processNewsFromApi(apiData: any[]) {
+    this.newsArticles = [];
+    
+    apiData.forEach((item: any, index: number) => {
+      // Extract date from API - you may need to adjust this based on your actual API structure
+      const articleDate = this.extractDateFromApiItem(item);
+      
+      const article: NewsArticle = {
+        id: index + 1,
+        title: item.title || item.aboutPagesHeaderName || 'Untitled News',
+        date: articleDate,
+        text: this.stripHtml(item.description || 'No content available'),
+        category: this.mapCategory(item.aboutPagesHeaderName),
+        image: undefined,
+        postUrl: 'https://www.facebook.com/rmabhutan', // Default or get from API if available
+        expanded: false,
+        sectionId: item.sectionId
+      };
+      
+      // Fetch image for this article
+      if (item.sectionId) {
+        this.fetchArticleImage(item.sectionId, article);
+      }
+      
+      this.newsArticles.push(article);
+    });
+  }
+
+  private extractDateFromApiItem(item: any): string {
+    // Priority 1: Created/Original Date ("Keep it same as before")
+    if (item.createdDate) return this.formatDate(item.createdDate);
+    if (item.created_at) return this.formatDate(item.created_at);
+    if (item.date) return this.formatDate(item.date);
+    if (item.timestamp) return this.formatDate(item.timestamp);
+    
+    // Priority 2: Updated Date (Only if creation date is missing)
+    if (item.updatedDate) return this.formatDate(item.updatedDate);
+    if (item.updated_at) return this.formatDate(item.updated_at);
+    if (item.lastModifiedDate) return this.formatDate(item.lastModifiedDate);
+    
+    // Priority 3: Extract from text
+    const dateFromText = this.extractDateFromText(item.description || '');
+    if (dateFromText) {
+      return dateFromText;
+    }
+    
+    // Priority 4: Fallback to current date (Today) 
+    // This handles the case "if i add one more news added today i want to give that data gor today date"
+    // (assuming new content might be missing a date field initially)
+    return this.formatDate(new Date().toISOString());
+  }
+
+  private extractDateFromText(text: string): string | null {
+    // Try to find common date patterns in the text
+    const datePatterns = [
+      /\b(\d{1,2}\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})\b/i,
+      /\b(\d{1,2}\/\d{1,2}\/\d{4})\b/,
+      /\b(\d{4}-\d{1,2}-\d{1,2})\b/,
+      /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}\b/i
+    ];
+    
+    for (const pattern of datePatterns) {
+      const match = text.match(pattern);
+      if (match) {
+        try {
+          const date = new Date(match[1]);
+          if (!isNaN(date.getTime())) {
+            return this.formatDate(date.toISOString());
+          }
+        } catch (e) {
+          // Continue to next pattern
+        }
+      }
+    }
+    
+    return null;
+  }
+
+  private formatDate(dateString: string): string {
+    try {
+      const date = new Date(dateString);
+      
+      // Check if date is valid
+      if (isNaN(date.getTime())) {
+        return 'Recent';
+      }
+      
+      // Format as "Month Day, Year" (e.g., "December 5, 2025")
+      return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+    } catch (e) {
+      console.warn('Failed to format date:', dateString, e);
+      return 'Recent';
+    }
+  }
+
+  private fetchArticleImage(sectionId: string, article: NewsArticle) {
+    this.api.getNewsImage(sectionId).subscribe({
+      next: (res: Blob) => {
+        if (res.size > 0) {
+          const imageUrl = URL.createObjectURL(res);
+          article.image = imageUrl;
+        } else {
+          // Use default image based on category
+          article.image = this.getDefaultImage(article.category);
+        }
+      },
+      error: (err) => {
+        console.error('Error fetching article image:', err);
+        article.image = this.getDefaultImage(article.category);
+      }
+    });
+  }
+
+  private getDefaultImage(category: NewsCategory): string {
+    switch(category) {
+      case 'rma':
+        return 'assets/image/govnner.jpg';
+      case 'notification':
+        return 'assets/image/notification-placeholder.jpg';
+      case 'announcement':
+        return 'assets/image/announcement-placeholder.jpg';
+      default:
+        return 'assets/news/n1.png';
+    }
+  }
+
+  private loadFallbackData() {
+    // Fallback hardcoded data with proper dates
+    this.newsArticles = [
+      {
+        id: 1,
+        title: 'Appointment of the New Governor',
+        date: 'December 5, 2025',
+        text: `Welcoming Governor Yangchen Tshogyel to the Royal Monetary Authority...`,
+        category: 'rma',
+        image: 'assets/image/govnner.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan',
+        expanded: false,
+      },
+      {
+        id: 2,
+        title: 'Launch of the New Generation Banknotes',
+        date: 'November 13, 2025',
+        text: `A National Tribute in Currency: Bhutan Unveils New Generation Ngultrum Banknotes...`,
+        category: 'rma',
+        image: 'assets/image/money.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan',
+        expanded: false,
+      },
+      {
+        id: 3,
+        title: 'Public Notification on Refraining from Fraudulent Messages',
+        date: 'December 10, 2025',
+        text: `PUBLIC NOTIFICATION: Refrain from Engaging with Fraudulent Messages...`,
+        category: 'notification',
+        image: 'assets/image/notification-placeholder.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan',
+        expanded: false,
+      },
+      {
+        id: 4,
+        title: 'Public Notification on OTP Scams',
+        date: 'November 10, 2025',
+        text: `PUBLIC NOTIFICATION: Awareness on One-Time Password (OTP) Scams...`,
+        category: 'notification',
+        image: '/assets/image/OTP.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan/',
+        expanded: false,
+      },
+      {
+        id: 5,
+        title: 'Press Release: "Best New Banknote Series" Award',
+        date: 'December 9, 2025',
+        text: `PRESS RELEASE: Royal Monetary Authority Wins Prestigious...`,
+        category: 'announcement',
+        image: 'assets/image/money2.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan',
+        expanded: false,
+      },
+      {
+        id: 6,
+        title: 'The Governor of the (RMA) addressed the second batch of the Pelsung Cohort',
+        date: 'December 24, 2025',
+        text: `The Governor of the Royal Monetary Authority (RMA) addressed the second batch...`,
+        category: 'rma',
+        image: '/assets/image/metting pelsung.jpg',
+        postUrl: 'https://www.facebook.com/rmabhutan',
+        expanded: false,
+      }
+    ];
+  }
+
+  private mapCategory(name: string): NewsCategory {
+    const n = (name || '').toLowerCase();
+    if (n.includes('notification') || n.includes('public notification')) {
+      return 'notification';
+    }
+    if (n.includes('announcement') || n.includes('press')) {
+      return 'announcement';
+    }
+    return 'rma';
+  }
+
+  private stripHtml(html: string): string {
+    return (html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
   getGridLayoutClass(): string {
     const articleCount = this.getFilteredArticles().length;
     
@@ -72,21 +303,17 @@ export class NewsAndAnnouncement implements OnInit {
       return 'three-or-more-cards';
     }
   }
-  
-  // Add these methods for full page functionality
+
   openFullPage(article: NewsArticle): void {
     this.expandedArticle = article;
-    // Prevent body scrolling when full page is open
     document.body.style.overflow = 'hidden';
   }
   
   closeFullPage(): void {
     this.expandedArticle = null;
-    // Re-enable body scrolling
     document.body.style.overflow = 'auto';
   }
   
-  // Download document for notifications
   downloadDocument(article: NewsArticle): void {
     if (article.image) {
       const link = document.createElement('a');
@@ -103,164 +330,10 @@ export class NewsAndAnnouncement implements OnInit {
     const date = article.date.replace(/ /g, '-');
     return `${category}-${article.title.replace(/[^a-z0-9]/gi, '-').toLowerCase()}-${date}.png`;
   }
-  
-  // Rest of your existing methods remain the same
-  toggleNewsReadMore(index: number) {
-    this.newsItems[index].expanded = !this.newsItems[index].expanded;
-  }
-
-  loadMoreNews() {
-    this.displayedNewsCount = this.newsItems.length;
-    console.log('Loading more news...');
-  }
-
-  readMore() {
-    this.router.navigate(['/news-details']);
-  }
-
-  private registerLegacyReadMoreToggle() {
-    if (typeof window === 'undefined') return;
-
-    (window as any).toggleReadMore = (buttonEl: HTMLElement) => {
-      if (!buttonEl) return;
-
-      const benefitItem = buttonEl.closest('.benefit-item');
-      if (!benefitItem) return;
-
-      const isExpanded = benefitItem.classList.toggle('expanded');
-      const label = buttonEl.querySelector('.btn-text');
-      if (label) label.textContent = isExpanded ? 'Read Less' : 'Read More';
-    };
-  }
-
-  ngOnInit() {
-    this.getNews();
-    this.registerLegacyReadMoreToggle();
-  }
-
-  getNews() {
-    this.api.getNews().subscribe((response: any) => {
-      if (response.data && response.data.length > 0) {
-        const header = response.data[0];
-        this.newsTitle = header.aboutPagesHeaderName;
-
-        this.newsList = response.data.map((item: any) => {
-          const newsList: any = {
-            title: item.title,
-            description: item.description,
-            sectionId: item.sectionId,
-            image: null
-          };
-
-          this.api.getNewsImage(item.sectionId).subscribe({
-            next: (res: Blob) => {
-              newsList.image = URL.createObjectURL(res);
-            },
-            error: (err) => console.error('Error fetching service image:', err)
-          });
-
-          return newsList;
-        });
-      }
-      console.log(response);
-    }, (error) => console.log(error));
-  }
-
-  newsArticles: NewsArticle[] = [
-    // RMA News
-    {
-      id: 1,
-      title: 'Appointment of the New Governor',
-      date: 'December 5, 2025',
-      text: `Welcoming Governor Yangchen Tshogyel to the Royal Monetary Authority
-
-25 November 2025: His Majesty The King granted Dhar to appoint Ms. Yangchen Tshogyel as the new Governor of the Royal Monetary Authority of Bhutan. Governor Yangchen, the 3rd Governor of the RMA and the first woman to assume this role, brings over two decades of distinguished service to Bhutan's central bank, having risen from Research Officer to Deputy Governor and led key national initiatives including the Druk Gyalpo's Relief Kidu (DGRK) income support programme.
-
-The RMA offers its heartfelt felicitations to Governor Yangchen Tshogyel and looks forward with confidence to her leadership as she guides the institution into a new era of innovation, resilience and transformation.`,
-      category: 'rma',
-      image: 'assets/image/govnner.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan',
-      expanded: false,
-    },
-    {
-      id: 2,
-      title: 'Launch of the New Generation Banknotes',
-      date: 'November 13, 2025',
-      text: `A National Tribute in Currency: Bhutan Unveils New Generation Ngultrum Banknotes to Celebrate the 70th Birth Anniversary of the Fourth Druk Gyalpo
-
-Thimphu, Bhutan - In this momentous celebration of legacy, leadership, and profound national reverence, the Royal Monetary Authority of Bhutan will introduce a new series of currency banknotes on November 12th 2025 to commemorate the 70th auspicious Birth Anniversary of His Majesty the Fourth Druk Gyalpo, Jigme Singye Wangchuck, the visionary monarch who steered Bhutan into a modern constitutional democracy.
-
-The New Generation of Ngultrum Banknotes are with latest security features and are recyclable, sustainable and more durable compared to paper substrate which does not last long. For this reasons many nations now opt for polymer instead of paper substrate. Meanwhile, all series of ngultrum issued earlier shall remain as legal tender.`,
-      category: 'rma',
-      image: 'assets/image/money.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan',
-      expanded: false,
-    },
-    // Public Notifications
-    {
-      id: 3,
-      title: 'Public Notification on Refraining from Fraudulent Messages',
-      date: 'December 10, 2025',
-      text: `PUBLIC NOTIFICATION: Refrain from Engaging with Fraudulent Messages
-
-The Royal Monetary Authority of Bhutan (RMA) hereby alerts the general public to exercise extreme caution and refrain from engaging with fraudulent messages received via email, SMS, or social media platforms.`,
-      category: 'notification',
-      image: 'assets/image/595677106_1168256658819434_4764625422224126066_n.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan',
-      expanded: false,
-    },
-    {
-      id: 4,
-      title: 'Public Notification on OTP Scams',
-      date: 'November 10, 2025',
-      text: `PUBLIC NOTIFICATION: Awareness on One-Time Password (OTP) Scams
-
-The Royal Monetary Authority of Bhutan (RMA) issues this urgent notification to raise public awareness about the increasing incidents of One-Time Password (OTP) scams targeting bank customers and digital payment users across Bhutan.`,
-      category: 'notification',
-      image: '/assets/image/OTP.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan/',
-      expanded: false,
-    },
-     
-    // Announcements
-    {
-      id: 5,
-      title: 'Press Release: "Best New Banknote Series" Award',
-      date: 'December 9, 2025',
-      text: `PRESS RELEASE: Royal Monetary Authority Wins Prestigious "Best New Banknote Series" Award at High Security Printing Asia 2025
-
-Thimphu, Bhutan - The Royal Monetary Authority (RMA) of Bhutan has won the prestigious "Best New Banknote Series" award at the High Security Printing Asia 2025 conference, held last week in Kuala Lumpur, Malaysia.
-
-RMA shared this accolade with the Bank of Japan for its newly launched Nu 100, Nu 500, and Nu 1,000 banknote recently unveiled on 12th November 2025 commemorating the 70th Birth Anniversary of His Majesty the Fourth Druk Gyalpo. The award evaluation focused on the number of security features incorporated, overall design quality, and durability. Designed and printed by De La Rue on SAFEGUARD® polymer substrate, the series marks a major upgrade in durability, sustainability, and public authentication, competing successfully against entries from 51 Asia Pacific countries.
-
-The new banknote series, set to enter circulation from January 2026, feature advanced optical elements including ARGENTUM™, ROTATE™, enhanced GEMINI™, tactile emboss, and a sophisticated holographic stripe with DEPTH™ and SPOTLIGHT® effects on the Nu 500 and Nu 1,000 denominations, depicting a dynamic dragon grasping jewels. Both RMA and De La Rue emphasize that these notes embody Bhutan's commitment to innovation, inclusivity, and the enduring values of its monarchy. Set for circulation from January 2026, the recyclable polymer enhances environmental sustainability over traditional paper currency. The new banknotes will be introduced into circulation alongside the existing currency notes, ensuring a smooth transition and continued accessibility for the public. This co-circulation approach allows users to gradually become familiar with the innovative features and enhanced durability of the new series.
-
-This international recognition validates RMA's commitment to innovation, security, and sustainability in our currency. The new series not only enhances public trust through superior anti-counterfeiting measures but also aligns with Bhutan's environmental stewardship principles by reducing the lifecycle environmental impact of banknotes.
-
-The award marks a significant milestone for the Royal Monetary Authority, underscoring Bhutan's growing prominence in the global currency and security printing arena. This recognition inspires the RMA to continue its pursuit of excellence, innovation, and sustainability in currency design and issuance. Building on this success, the RMA remains committed to advancing its mission of safeguarding the nation's monetary integrity while setting new benchmarks for future achievements.`,
-      category: 'announcement',
-      image: 'assets/image/money2.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan',
-      expanded: false,
-    },
-    {
-      id: 6,
-      title: 'The Governor of the (RMA) addressed the second batch of the Pelsung Cohort',
-      date: 'December 24, 2025',
-      text: `The Governor of the Royal Monetary Authority (RMA) addressed the second batch of the Pelsung Cohort in Gelephu today, emphasizing the values of resilience, passion, and unwavering dedication in fulfilling His Majesty's noble vision for the nation through the Gelephu Mindfulness City (GMC).
-
-The program will continue over the next two days and will be led by officials from the RMA. It will cover topics such as Personal Financial Literacy, Financial Forecasting for Business Development, and the Project Management Framework.`,
-      category: 'rma',
-      image: '/assets/image/metting pelsung.jpg',
-      postUrl: 'https://www.facebook.com/rmabhutan',
-      expanded: false,
-    }
-  ];
 
   setActiveCategory(category: string) {
     this.activeCategory = category as NewsCategory;
     this.visibleArticleCount = 6;
-    // Close full page when changing category
     this.closeFullPage();
   }
 
@@ -315,51 +388,12 @@ The program will continue over the next two days and will be led by officials fr
     if (article.image) {
       return article.image;
     }
-    switch (article.category) {
-      case 'rma':
-        return 'assets/news/rma-building.jpg';
-      case 'notification':
-        return 'assets/icons/document-icon.png';
-      case 'announcement':
-        return 'assets/news/n1.png';
-      default:
-        return 'assets/news/n1.png';
-    }
+    return this.getDefaultImage(article.category);
   }
 
-  isUploadedImage(article: NewsArticle): boolean {
-    return typeof article.image === 'string' && article.image.startsWith('data:');
-  }
-
-  onImageSelected(article: NewsArticle, event: Event) {
-    if (article.category === 'notification') {
-      return;
-    }
-
-    const input = event.target as HTMLInputElement | null;
-    const file = input?.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result === 'string') {
-        article.image = result;
-      }
-    };
-    reader.readAsDataURL(file);
-
-    if (input) {
-      input.value = '';
-    }
-  }
-
-  removeImage(article: NewsArticle) {
-    if (article.category === 'notification') {
-      return;
-    }
-    article.image = undefined;
+  // Add image error handler
+  handleImageError(event: Event, article: NewsArticle) {
+    const imgElement = event.target as HTMLImageElement;
+    imgElement.src = this.getDefaultImage(article.category);
   }
 }

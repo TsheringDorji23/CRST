@@ -8,10 +8,8 @@
     <!-- <h1 class="services-heading">{{ servicesHeader }}</h1> -->
 
     <p class="search-description">
-The iCoMS consolidates the services of CRST and the LMS into one unified platform.
-<!-- <p class="search-description">
- {{title}}
-</p> -->
+      {{ title }}
+    </p>
   </div>
   
 </section>
@@ -124,17 +122,14 @@ The iCoMS consolidates the services of CRST and the LMS into one unified platfor
           <div class="text-content" [class.expanded]="service.expanded">
             <div class="preview-text" *ngIf="!service.expanded">
               <p>{{ service.previewText }}</p>
-              <p class="preview-continue">...</p>
             </div>
             
             <!-- Full text (expanded state) -->
             <div class="full-text" *ngIf="service.expanded">
               <div class="single-column-content">
                 <ng-container *ngFor="let paragraph of service.fullText; let idx = index">
-                  <!-- Empty line for spacing -->
                   <div *ngIf="paragraph.trim() === ''" class="empty-line"></div>
                   
-                  <!-- Bullet point line with HTML content -->
                   <div *ngIf="paragraph.trim() !== '' && paragraph.startsWith('•')" class="bullet-point-line">
                     <div class="bullet-container">
                       <span class="bullet-icon">•</span>
@@ -142,7 +137,6 @@ The iCoMS consolidates the services of CRST and the LMS into one unified platfor
                     </div>
                   </div>
                   
-                  <!-- Regular paragraph line with HTML content -->
                   <p *ngIf="paragraph.trim() !== '' && !paragraph.startsWith('•')" 
                      class="regular-paragraph"
                      [innerHTML]="paragraph">
