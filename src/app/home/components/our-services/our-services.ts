@@ -27,74 +27,12 @@ export class OurServices implements OnInit, OnDestroy {
   //   },
   //   // Add more steps as needed
   // ];
- services = [
-  {
-  title: '1. Search',
-  previewText: '"Search" allows the user to verify whether movable or immovable property is already pledged as collateral.',
-  fullText: [
-    '<strong>"Search"</strong> allows the user to verify whether movable or immovable property is already pledged as collateral. Upon conducting a search, the system provides a certified search report indicating any active registrations. This enables both lenders and buyers to make informed and secure decisions.',
-    '• <strong>Public:</strong> Any individual can obtain information on active property registrations.',
-    '',
-    '• <strong>Financial Service Providers (FSPs):</strong> Mandatory Search is required before registering any security interest by the FSPs. This reduces risk and helps establish the priority of claims.',
-    '',
-    '<strong>Search Criteria:</strong>',
-    '',
-    '<strong>Public:</strong>',
-    '• For movable property, searches can be carried out using the individual/Institution\'s Asset Identification Number (refer FAQs).',
-    '• For immovable property, searches can be conducted using the individual/Institution\'s Plot number or Flat number.',
-    '',
-    '<strong>FSPs:</strong>',
-    '• For movable property, searches can be carried out using the individual/Institution\'s debtor\'s identification number (CID number) or Asset Identification Number.',
-    '• For immovable property, searches can be conducted using the individual/Institution\'s debtor\'s identification number (CID number), Plot number or Flat number.'
-  ],
-  expanded: false
-},
-    {
-      title: '2. Registration',
-      previewText: 'Registration is the core service of iCoMS, allowing FSPs to legally perfect a security interest or mortgage...',
-      fullText: [
-        'Registration is the core service of iCoMS, allowing FSPs to legally perfect a security interest or mortgage by submitting an electronic initial registration statement.',
-        'This act of registration provides public notice and establishes legal priority against other claimants.',
-        '',
-        '• For movable property, this includes details such as:',
-        '  - Debtor\'s identification number',
-        '  - Description of the collateral (which can be specific or generic)',
-        '  - Secured party\'s information',
-        '  - Amount secured',
-        '',
-        '• For immovable property, registration requires:',
-        '  - Debtor\'s identification number',
-        '  - Precise description of the land using the Thram and Plot numbers',
-        '  - Amount secured'
-      ],
-      expanded: false
-    },
-    {
-      title: '3. Amendment',
-      previewText: 'The amendment feature allows FSPs to update or correct information in an existing registration...',
-      fullText: [
-        'The amendment feature allows FSPs to update or correct information in an existing registration so that records for movable & immovable collaterals remain accurate throughout the cycle of a loan.',
-        'Amendments are made when there is a change after the initial registration has already been completed.'
-      ],
-      expanded: false
-    },
-    {
-      title: '4. Continuity',
-      previewText: 'If the loan term specified in iCoMS expires without discharge, the system automatically classifies...',
-      fullText: [
-        'If the loan term specified in iCoMS expires without discharge, the system automatically classifies the registration under continuity, treating it as a new registration.'
-      ],
-      expanded: false
-    },
-    {
-      title: '5. Discharge/Release',
-      previewText: 'In iCoMS, whether for movable or immovable property, it is mandatory for the FSPs to discharge or release...',
-      fullText: [
-        'In iCoMS, whether for movable or immovable property, it is mandatory for the FSPs to discharge or release the registered security interest from the system once the loan is fully repaid/recovered.'
-      ],
-      expanded: false
-    }
-  ];
+  services: {
+    title: string;
+    previewText: string;
+    fullText: string[];
+    expanded: boolean;
+  }[] = [];
 getColumnData(textArray: string[], columns: number): string[][] {
   const result: string[][] = Array.from({ length: columns }, () => []);
   const itemsPerColumn = Math.ceil(textArray.length / columns);
@@ -167,7 +105,6 @@ getServiceIcon(title: string): string {
     this.api.getServices().subscribe((response: any) => {
       if (response.data && response.data.length > 0) {
   
-        // Set section header info
         const header = response.data[0];
         this.servicesHeader = header.aboutPagesHeaderName;
         this.title = header.title;
@@ -180,28 +117,93 @@ getServiceIcon(title: string): string {
           error: (err) => console.error('Error fetching hero image:', err)
         });
   
-        // Map all services
         this.services = response.data.map((item: any) => {
-          const serviceItem: any = {
-            description: item.description,
-            sectionId: item.sectionId,
-            subtitle: item.subtitle,
-            image: null
+          const rawParagraphs = this.extractParagraphs(item.description || '');
+          const firstLine = rawParagraphs[0] || '';
+          const previewLimit = 180;
+          const previewText =
+            firstLine.length > previewLimit
+              ? `${firstLine.slice(0, previewLimit).trim()}...`
+              : firstLine;
+
+          const lowerSubtitle = (item.subtitle || '').toLowerCase();
+          let paragraphs = rawParagraphs;
+
+          if (lowerSubtitle.includes('search')) {
+            paragraphs = this.highlightSearchParagraphs(rawParagraphs);
+          } else if (lowerSubtitle.includes('registration')) {
+            paragraphs = this.highlightRegistrationParagraphs(rawParagraphs);
+          }
+
+          return {
+            title: item.subtitle || '',
+            previewText,
+            fullText: paragraphs,
+            expanded: false
           };
-  
-          // Fetch image for this service (replace getbenefitsImage with proper service API)
-          this.api.getServiceImage(item.sectionId).subscribe({
-            next: (res: Blob) => {
-              serviceItem.image = URL.createObjectURL(res);
-            },
-            error: (err) => console.error('Error fetching service image:', err)
-          });
-  
-          return serviceItem;
         });
   
       }
       console.log(response);
     }, (error) => console.log(error));
+  }
+
+  private stripHtml(html: string): string {
+    return (html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  private extractParagraphs(html: string): string[] {
+    return (html || '')
+      .split(/<\/p>/i)
+      .map(part => this.stripHtml(part))
+      .map(text => text.trim())
+      .filter(text => text.length > 0);
+  }
+
+  private highlightSearchParagraphs(paragraphs: string[]): string[] {
+    return paragraphs.map(p => {
+      let result = p;
+      result = result.replace(/"Search"/g, '<strong>"Search"</strong>');
+      result = result.replace(/\bPublic\b/g, '<strong>Public</strong>');
+      result = result.replace(/Financial Service Providers\s*\(FSPs\)/g, '<strong>Financial Service Providers (FSPs)</strong>');
+      result = result.replace(/Search Criteria:/g, '<strong>Search Criteria:</strong>');
+      result = result.replace(/\bPublic:/g, '<strong>Public:</strong>');
+      result = result.replace(/\bFSPs\b/g, '<strong>FSPs</strong>');
+      return result;
+    });
+  }
+
+  private highlightRegistrationParagraphs(paragraphs: string[]): string[] {
+    if (!paragraphs.length) {
+      return paragraphs;
+    }
+
+    const combined = paragraphs.join(' ');
+    const movableIdx = combined.indexOf('For movable property');
+    const immovableIdx = combined.indexOf('For immovable property');
+
+    if (movableIdx === -1 || immovableIdx === -1) {
+      return paragraphs.map((p, index) =>
+        index === 0 ? p.replace(/^Registration\b/, '<strong>Registration</strong>') : p
+      );
+    }
+
+    const intro = combined.slice(0, movableIdx).trim();
+    const movable = combined.slice(movableIdx, immovableIdx).trim();
+    const immovable = combined.slice(immovableIdx).trim();
+
+    const result: string[] = [];
+
+    if (intro) {
+      result.push(intro.replace(/^Registration\b/, '<strong>Registration</strong>'));
+    }
+    if (movable) {
+      result.push(movable);
+    }
+    if (immovable) {
+      result.push(immovable);
+    }
+
+    return result;
   }
 }

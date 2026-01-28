@@ -651,18 +651,11 @@ $primary-blue: #1a519b;
   font-size: 1.05rem;
   margin: 0 0 15px 0;
   display: -webkit-box;
-  -webkit-line-clamp: 5; /* Increased from 3 to 5 lines */
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  text-overflow: ellipsis;
   text-align: justify;
-}
-
-.preview-continue {
-  color: #3498db;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-  font-size: 1.2rem;
 }
 
 .full-text {
